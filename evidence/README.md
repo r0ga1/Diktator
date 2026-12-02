@@ -1,3 +1,23 @@
+# 0.13.0 native Windows acceptance
+
+Details and workflow links: [README-0.13.md](README-0.13.md) · Raw JSON result: [windows-0.13.json](windows-0.13.json).
+
+Recorded outcome in `windows-0.13.json` (`version: "0.13.0"`, `platform: "win32"`, `success: true`):
+
+- All 7 checks in `checks` reported `true`:
+  - `original012Installer`
+  - `nativeWinHttpAutomaticDownloadAndCngSignature`
+  - `signed012To013FolderAndDataMigration`
+  - `nativeInstalledDashboardRendered`
+  - `nativeSupervisedParakeetGermanAudio`
+  - `nativeRightCtrlAndRightCtrlF9Capture`
+  - `clearHistoryPreservesDictionary`
+- `keyboardFocusAttempts`: 1 recorded entry (`foreground: 131230`, `thread: 9920`, `attached: true`, `accepted: true`).
+- `idle`: `modelUnloaded: true`, `coreWorkingSetMiB: 12.5`, `coreCpuPercentOfOneLogicalCore: 0.0` over `measurementSeconds: 2` (`scope`: `"core with dashboard closed; Windows CI VM, not a hardware minimum"`).
+- `publicTestTranscript`: verified German Parakeet output for the public test audio fixture.
+
+---
+
 # 0.12.0 build-time evidence
 
 24.10.2026. The application core and tests are cross-compiled for Windows x64;

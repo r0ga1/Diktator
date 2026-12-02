@@ -49,6 +49,31 @@ pub fn target() -> Target {
         }
     }
 }
+pub fn same_target(current: Target, anchor: Target) -> bool {
+    anchor.window != 0
+        && current.window == anchor.window
+        && (current.focus == anchor.focus || current.focus == 0)
+}
+pub fn paste_target(current: Target, anchor: Target) -> bool {
+    current.window != 0 && (current.focus != 0 || current.window == anchor.window)
+}
+pub fn is_paused(a: &App) -> bool {
+    if a.input_paused.load(Ordering::SeqCst) {
+        return true;
+    }
+    let s = a.snapshot();
+    if s.phase != crate::app::Phase::Recording {
+        return false;
+    }
+    match s.output_mode {
+        crate::store::OutputMode::Live => !same_target(target(), s.anchor),
+        crate::store::OutputMode::Paste => !paste_target(target(), s.anchor),
+        crate::store::OutputMode::Clipboard => false,
+    }
+}
+fn is_non_typing_key(vk: u32) -> bool {
+    matches!(vk, 0x13 | 0x14 | 0x2C | 0x5F | 0x90 | 0x91 | 0xA6..=0xB7)
+}
 pub fn modifiers() -> u32 {
     unsafe {
         let down = |k| GetAsyncKeyState(k) as u16 & 0x8000 != 0;
@@ -72,25 +97,16 @@ fn key(vk: u16, scan: u16, flags: u32) -> INPUT {
         },
     }
 }
-fn insertion_ready(anchor: Target, paused: &AtomicBool) -> Result<bool, String> {
+/// Paste only a clipboard value written successfully by the caller. The tagged
+/// Ctrl+V sequence bypasses our physical-input pause hook, never the external-target guard.
+pub fn paste_clipboard(anchor: Target, paused: &AtomicBool) -> Result<bool, String> {
     if paused.load(Ordering::SeqCst) {
-        return Err("Automatische Eingabe pausiert: Textfeld oder Tastatur wurde während des Diktats bedient. Fertiger Text bleibt im Verlauf.".into());
+        return Err("Automatische Eingabe pausiert. Fertiger Text bleibt in der Zwischenablage und im Verlauf.".into());
     }
-    if anchor.window == 0 || anchor.focus == 0 || target() != anchor {
-        paused.store(true, Ordering::SeqCst);
-        return Err(
-            "Textfeld hat gewechselt. Es wird nichts in ein anderes Feld geschrieben.".into(),
-        );
-    }
-    if modifiers() != 0 {
+    if !paste_target(target(), anchor) {
         return Ok(false);
     }
-    Ok(true)
-}
-/// Paste only a clipboard value written successfully by the caller. The tagged
-/// Ctrl+V sequence bypasses our physical-input pause hook, never the focus guard.
-pub fn paste_clipboard(anchor: Target, paused: &AtomicBool) -> Result<bool, String> {
-    if !insertion_ready(anchor, paused)? {
+    if modifiers() != 0 {
         return Ok(false);
     }
     let events = [
@@ -126,7 +142,10 @@ pub fn apply_text(
     if old == new {
         return Ok(true);
     }
-    if !insertion_ready(anchor, paused)? {
+    if paused.load(Ordering::SeqCst) {
+        return Err("Automatische Eingabe pausiert: Tastatur wurde während des Diktats bedient. Fertiger Text bleibt im Verlauf.".into());
+    }
+    if !same_target(target(), anchor) || modifiers() != 0 {
         return Ok(false);
     }
     let p = edit::patch(old, new);
@@ -139,9 +158,11 @@ pub fn apply_text(
         events.push(key(0, ch, KEYEVENTF_UNICODE));
         events.push(key(0, ch, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
     }
-    if paused.load(Ordering::SeqCst) || target() != anchor {
-        paused.store(true, Ordering::SeqCst);
+    if paused.load(Ordering::SeqCst) {
         return Err("Eingabe wurde vor dem Einfügen pausiert.".into());
+    }
+    if !same_target(target(), anchor) {
+        return Ok(false);
     }
     if events.is_empty() {
         return Ok(true);
@@ -300,7 +321,10 @@ unsafe extern "system" fn keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 let _ = a.control.send(Control::Toggle);
                 return true;
             }
-            if store::modifier(vk) == 0 && a.insertion_active.load(Ordering::SeqCst) {
+            if store::modifier(vk) == 0
+                && !is_non_typing_key(vk)
+                && a.insertion_active.load(Ordering::SeqCst)
+            {
                 a.input_paused.store(true, Ordering::SeqCst);
             }
         }
@@ -312,33 +336,13 @@ unsafe extern "system" fn keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
         CallNextHookEx(null_mut(), code, wp, lp)
     }
 }
-unsafe extern "system" fn mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if code >= 0
-        && matches!(
-            wp as u32,
-            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
-        )
-    {
-        if let Some(a) = APP.get() {
-            if a.insertion_active.load(Ordering::SeqCst) {
-                let p = &*(lp as *const MSLLHOOKSTRUCT);
-                let h = GetAncestor(WindowFromPoint(p.pt), GA_ROOT);
-                if h as isize != a.overlay_window.load(Ordering::Relaxed) {
-                    a.input_paused.store(true, Ordering::SeqCst)
-                }
-            }
-        }
-    }
-    CallNextHookEx(null_mut(), code, wp, lp)
-}
 pub fn start_hooks(a: Arc<App>) {
     let _ = APP.set(a.clone());
     thread::spawn(move || unsafe {
         a.hook_thread.store(GetCurrentThreadId(), Ordering::SeqCst);
         let module = crate::platform::main_module();
         let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0);
-        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module, 0);
-        if keyboard.is_null() || mouse.is_null() {
+        if keyboard.is_null() {
             a.fail("Globale Eingabeüberwachung konnte nicht gestartet werden. Diktieren ist zum Schutz des Zielfelds deaktiviert.".into());
             a.hooks_ready.store(false, Ordering::SeqCst);
         } else {
@@ -352,8 +356,60 @@ pub fn start_hooks(a: Arc<App>) {
         if !keyboard.is_null() {
             UnhookWindowsHookEx(keyboard);
         }
-        if !mouse.is_null() {
-            UnhookWindowsHookEx(mouse);
-        }
     });
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn target_matching_handles_focus_flicker_and_paste_retarget() {
+        let anchor = Target {
+            window: 100,
+            focus: 200,
+        };
+        assert!(same_target(anchor, anchor));
+        assert!(same_target(
+            Target {
+                window: 100,
+                focus: 0,
+            },
+            anchor
+        ));
+        assert!(!same_target(
+            Target {
+                window: 100,
+                focus: 201,
+            },
+            anchor
+        ));
+        assert!(!same_target(
+            Target {
+                window: 101,
+                focus: 200,
+            },
+            anchor
+        ));
+        assert!(paste_target(
+            Target {
+                window: 101,
+                focus: 300,
+            },
+            anchor
+        ));
+        assert!(paste_target(
+            Target {
+                window: 100,
+                focus: 0,
+            },
+            anchor
+        ));
+        assert!(!paste_target(Target::default(), anchor));
+        assert!(!paste_target(
+            Target {
+                window: 101,
+                focus: 0,
+            },
+            anchor
+        ));
+    }
 }

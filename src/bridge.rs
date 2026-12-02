@@ -41,7 +41,7 @@ pub fn call(a: &Arc<App>, method: &str, v: Value) -> Result<Value, String> {
                 )
             };
             Ok(
-                json!({"version":crate::VERSION,"arch":std::env::consts::ARCH,"phase":format!("{:?}",s.phase),"ready":s.ready,"modelLoaded":s.model_loaded,"activeOutputMode":s.output_mode,"inputPaused":a.input_paused.load(Ordering::SeqCst),"status":s.status,"error":s.error,"warning":s.warning,"text":if v["includeText"].as_bool().unwrap_or(false){s.text}else{String::new()},"update":s.update,"updateRepository":crate::update::repository(),"updateChannel":crate::update_trust::config().channel,"progress":s.progress,"recordSeconds":s.started.map_or(0.,|i|i.elapsed().as_secs_f64()),"level":x.0,"peak":x.1,"nativeRate":x.2,"channels":x.3,"device":x.4,"inputError":x.5,"captureShortcut":a.capture_shortcut.load(Ordering::Relaxed),"shortcut":store::shortcut_label(settings.shortcut),"historyStamp":stamp,"settings":settings}),
+                json!({"version":crate::VERSION,"arch":std::env::consts::ARCH,"phase":format!("{:?}",s.phase),"ready":s.ready,"modelLoaded":s.model_loaded,"activeOutputMode":s.output_mode,"inputPaused":crate::platform::is_paused(a),"status":s.status,"error":s.error,"warning":s.warning,"text":if v["includeText"].as_bool().unwrap_or(false){s.text}else{String::new()},"update":s.update,"updateReady":crate::update::ready_version(&a.dir).unwrap_or_default(),"updateRepository":crate::update::repository(),"updateChannel":crate::update_trust::config().channel,"progress":s.progress,"recordSeconds":s.started.map_or(0.,|i|i.elapsed().as_secs_f64()),"level":x.0,"peak":x.1,"nativeRate":x.2,"channels":x.3,"device":x.4,"inputError":x.5,"captureShortcut":a.capture_shortcut.load(Ordering::Relaxed),"shortcut":store::shortcut_label(settings.shortcut),"historyStamp":stamp,"settings":settings}),
             )
         }
         "previewSound" => {
@@ -298,6 +298,14 @@ pub fn call(a: &Arc<App>, method: &str, v: Value) -> Result<Value, String> {
         }
         "checkUpdate" => {
             crate::update::check_now(a.clone());
+            Ok(json!(true))
+        }
+        "installUpdate" => {
+            if crate::update::ready_version(&a.dir).is_none() {
+                return Err("Kein geprüftes Update bereit.".into());
+            }
+            a.relaunch_after_update.store(true, Ordering::SeqCst);
+            crate::ui::request_quit();
             Ok(json!(true))
         }
         "releaseModel" => {

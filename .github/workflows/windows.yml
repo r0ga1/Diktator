@@ -2,6 +2,8 @@ name: Windows checks
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +13,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Rust formatting and lints
+        shell: pwsh
+        run: |
+          cargo fmt --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --locked --offline --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile deliberately stalled worker fixture
         shell: pwsh
         run: |
@@ -26,3 +35,14 @@ jobs:
       - name: Go bridge tests
         working-directory: shell
         run: go test -mod=vendor -race -timeout 40s ./...
+      - name: Dashboard bootstrap tests
+        shell: pwsh
+        run: |
+          node shell/startup_test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DIKTATOR_TEST_STARTUP = 'core-error'
+          node shell/startup_test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DIKTATOR_TEST_STARTUP = 'render-error'
+          node shell/startup_test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -156,7 +156,12 @@ unsafe fn update(h: HWND) {
         let target = if state.anchor.window != 0 {
             state.anchor.window
         } else {
-            a.main_window.load(Ordering::Relaxed)
+            let fg = GetForegroundWindow() as isize;
+            if fg != 0 {
+                fg
+            } else {
+                a.main_window.load(Ordering::Relaxed)
+            }
         } as HWND;
         let monitor = MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
         let mut info: MONITORINFO = std::mem::zeroed();
@@ -188,11 +193,7 @@ unsafe fn update(h: HWND) {
             *surface = Some(Surface::new(w, height));
         }
         let b = surface.as_mut().unwrap();
-        b.frame(
-            w as f32 / 204.,
-            levels,
-            a.input_paused.load(Ordering::Relaxed),
-        );
+        b.frame(w as f32 / 204., levels, crate::platform::is_paused(a));
         let dst = POINT {
             x: r.left,
             y: r.top,
