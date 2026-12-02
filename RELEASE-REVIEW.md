@@ -84,3 +84,7 @@ Primärquellen:
 - https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy
 
 Die tatsächlich beigelegten Lizenztexte haben Vorrang vor dieser Zusammenfassung.
+
+## Vorbereitung 0.13.1 (2. Dezember 2026)
+
+Diese Version baut auf der Feature-Revision `7d129548a10f55166c0c0728f5e8119358fa0cbe` auf. Versionsdateien für Rust, Go-Bridge und UI-Startmeldung sind auf 0.13.1 abgestimmt. Rust-Formatprüfung, plattformneutrale Rust-Tests, Go-Race-Tests und Dashboard-Bootstrap-Test wurden auf dem Mac ausgeführt; die Feature-Revision besteht die nativen Windows-Checks. Der ältere 0.13.0-Installations-/Migrationsnachweis oben ist keine Abnahme der neuen Installer. Neue native Windows-Installer-/Fokusprüfungen, Herausgebersignatur und Veröffentlichung stehen vor der Freigabe noch aus. Details in RELEASE-NOTES-0.13.1.md und den mit der Buildvorbereitung gelieferten Protokollen.

@@ -20,7 +20,7 @@ import (
 func main() {
 	runtime.LockOSThread()
 	log.SetOutput(os.Stderr)
-	log.Print("Diktator UI 0.13.0: main entered")
+	log.Print("Diktator UI 0.13.1: main entered")
 	exe, e := os.Executable()
 	if e != nil {
 		log.Print(e)
