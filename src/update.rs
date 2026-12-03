@@ -311,7 +311,48 @@ mod native {
             }
         });
     }
+    pub fn ready_version(dir: &Path) -> Option<String> {
+        let meta = dir.join("updates/pending.json");
+        if fs::metadata(&meta).ok()?.len() > 128 * 1024 {
+            return None;
+        }
+        let raw = fs::read(&meta).ok()?;
+        if raw.len() > 128 * 1024 {
+            return None;
+        }
+        let p: Pending = serde_json::from_slice(&raw).ok()?;
+        if p.repo == repository() && newer(&p.version, crate::VERSION) && p.path.is_file() {
+            Some(p.version)
+        } else {
+            None
+        }
+    }
+    fn cleanup_stale_files(dir: &Path) {
+        let active = ready_version(dir);
+        let Ok(entries) = fs::read_dir(dir.join("updates")) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if ft.is_file() && name.starts_with("apply-") && name.ends_with(".exe") {
+                let _ = fs::remove_file(&path);
+            } else if ft.is_dir() && active.as_deref() != Some(name) {
+                let _ = fs::remove_dir_all(&path);
+            }
+        }
+    }
     pub fn start(a: Arc<App>) {
+        cleanup_stale_files(&a.dir);
+        if let Some(version) = ready_version(&a.dir) {
+            a.state.lock().unwrap().update =
+                format!("Update {version} geprüft · wird beim vollständigen Beenden installiert");
+        }
         thread::spawn(move || {
             unsafe {
                 SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
@@ -335,7 +376,7 @@ mod native {
                         a.state.lock().unwrap().update = e;
                     }
                 }
-                thread::park_timeout(Duration::from_secs(21600));
+                thread::park_timeout(Duration::from_secs(7200));
             }
         });
     }
@@ -406,20 +447,22 @@ mod native {
                 return Err("Update-Helfer beschädigt.".into());
             }
             use std::os::windows::process::CommandExt;
-            std::process::Command::new(helper)
-                .arg("--apply-update")
+            let mut cmd = std::process::Command::new(helper);
+            cmd.arg("--apply-update")
                 .arg(meta)
                 .arg(std::process::id().to_string())
-                .creation_flags(0x08000000)
-                .spawn()
-                .map_err(|e| e.to_string())?;
+                .creation_flags(0x08000000);
+            if a.relaunch_after_update.load(Ordering::SeqCst) {
+                cmd.arg("--relaunch");
+            }
+            cmd.spawn().map_err(|e| e.to_string())?;
             Ok::<_, String>(())
         })();
         if let Err(e) = result {
             let _ = fs::write(a.dir.join("updates/last-update-error.txt"), e);
         }
     }
-    pub fn helper(meta: &Path, pid: u32) -> Result<(), String> {
+    pub fn helper(meta: &Path, pid: u32, relaunch: bool) -> Result<(), String> {
         let result = (|| {
             pending(meta)?;
             unsafe {
@@ -461,6 +504,9 @@ mod native {
             let _ = fs::remove_file(&p.path);
             let _ =
                 fs::remove_file(crate::platform::data_dir().join("updates/last-update-error.txt"));
+            if relaunch {
+                let _ = std::process::Command::new(&p.destination).spawn();
+            }
             Ok(())
         })();
         if let Err(ref e) = result {
@@ -473,7 +519,7 @@ mod native {
     }
 }
 #[cfg(windows)]
-pub use native::{apply_on_exit, check_now, helper, start};
+pub use native::{apply_on_exit, check_now, helper, ready_version, start};
 #[cfg(test)]
 mod tests {
     use super::*;

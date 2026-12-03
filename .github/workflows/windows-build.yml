@@ -1,0 +1,86 @@
+name: Windows native build & source check
+# Validates toolchains, native Windows release binaries, and Diktator-Source.zip
+# without touching signing keys or publishing releases.
+# Note: Full cross-compiled x64/ARM64 installer packaging in build.py targets
+# macOS with llvm-mingw-ucrt-macos-universal + bsdtar + NSIS (see DEVELOPMENT.md).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check toolchains (Rust, Go, Python, Node, NSIS)
+        shell: pwsh
+        run: |
+          rustc --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis -and (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) {
+            $makensis = Get-Item 'C:\Program Files (x86)\NSIS\makensis.exe'
+          }
+          if ($makensis) {
+            Write-Host "NSIS available: $($makensis.FullName)"
+          } else {
+            Write-Host "NSIS (makensis) not in default PATH; full installer cross-build uses macOS llvm-mingw + NSIS (see DEVELOPMENT.md)."
+          }
+      - name: Validate Python build scripts and JSON manifests
+        shell: pwsh
+        run: |
+          python -m py_compile build.py tools/collect_licenses.py tools/fetch_native_sources.py tools/publish_release.py installer/build_installer.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import json, pathlib; [json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in ('webview-sdk.json', 'webview-runtime.json', 'release-config.json', 'third_party/native-sources.json')]; print('JSON manifests valid')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build native Windows Rust core (release)
+        run: cargo build --locked --offline --release
+      - name: Build native Windows Go WebView2 shell
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          $env:CGO_ENABLED = '0'
+          Push-Location shell
+          go build -mod=vendor -trimpath -ldflags="-s -w -H=windowsgui -buildid=" -o ../dist/Diktator-UI.exe .
+          $rc = $LASTEXITCODE
+          Pop-Location
+          if ($rc -ne 0) { exit $rc }
+      - name: Build and validate Diktator-Source.zip and native outputs
+        shell: pwsh
+        run: |
+          python -c "
+          import pathlib, shutil, zipfile, build
+          out = pathlib.Path('dist').resolve()
+          out.mkdir(parents=True, exist_ok=True)
+          shutil.copy2('target/release/diktator.exe', out / 'diktator.exe')
+          zpath = build.source_zip(out)
+          with zipfile.ZipFile(zpath) as z:
+              names = z.namelist()
+              assert len(names) == len(set(names)), 'Duplicate entries in Diktator-Source.zip'
+              assert not any(n.lower().endswith(('.pem', '.pfx', '.p12')) for n in names if '/vendor/' not in n), 'Private-key-like file in source archive'
+              for required in ('Diktator-Source/Cargo.toml', 'Diktator-Source/Cargo.lock', 'Diktator-Source/build.py', 'Diktator-Source/webview-sdk.json', 'Diktator-Source/webview-runtime.json'):
+                  assert required in names, f'Missing {required}'
+          sums = ''.join(f'{build.sha(p)}  {p.name}\n' for p in sorted(out.iterdir()) if p.is_file() and p.name != 'SHA256SUMS.txt')
+          (out / 'SHA256SUMS.txt').write_text(sums, encoding='utf-8')
+          print(sums.strip())
+          "
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run dashboard bootstrap tests
+        shell: pwsh
+        run: |
+          node shell/startup_test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-native-build-check
+          path: dist/
+          retention-days: 14
