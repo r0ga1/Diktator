@@ -1,9 +1,7 @@
 Unicode true
-!if "${ARCH}" == "x64"
-  Target amd64-unicode
-!else
-  Target x86-unicode
-!endif
+; The setup wrapper is x86 on both supported hosts; payload architecture is
+; checked below using IsNativeAMD64/IsNativeARM64 and registry view stays 64-bit.
+Target x86-unicode
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"

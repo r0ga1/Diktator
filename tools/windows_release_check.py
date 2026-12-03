@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Destructive installation check ONLY on a fresh, disposable GitHub Windows runner.
 
-Uses the real published 0.12 core and its native WinHTTP updater, not a version
-fixture or bypass. Never run against a user's Windows profile.
+Default: real published 0.12 core and native WinHTTP updater. Candidate mode:
+SHA-256-pinned local installer without publication or automatic update.
+Never run against a user's Windows profile.
 """
 import argparse,ctypes,hashlib,json,os,queue,re,subprocess,sys,threading,time,urllib.request
 from pathlib import Path
@@ -15,64 +16,95 @@ def wait(test, seconds, description):
         time.sleep(.4)
     raise TimeoutError(description)
 
+def verified_installer(path, expected_sha256):
+    if not re.fullmatch(r'[0-9a-fA-F]{64}', expected_sha256 or ''):
+        raise ValueError('Candidate requires a trusted SHA-256 (64 hexadecimal characters)')
+    path=Path(path).resolve()
+    with path.open('rb') as src:
+        actual=hashlib.file_digest(src,'sha256').hexdigest()
+    if actual!=expected_sha256.lower():
+        raise ValueError('Installer SHA-256 mismatch; will not execute')
+    return path
+
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--version',required=True);args=ap.parse_args()
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--version',required=True)
+    ap.add_argument('--candidate-installer',type=Path)
+    ap.add_argument('--installer-sha256')
+    args=ap.parse_args()
+    if bool(args.candidate_installer)!=bool(args.installer_sha256):
+        ap.error('--candidate-installer and --installer-sha256 must be supplied together')
     if sys.platform!='win32' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('Fresh GitHub Windows runner required; will not touch a user installation')
     assert re.fullmatch(r'\d+\.\d+\.\d+',args.version)
-    result={'version':args.version,'platform':sys.platform,'checks':{}}
+    result={'version':args.version,'platform':sys.platform,'mode':'candidate' if args.candidate_installer else 'published-update','checks':{}}
     out=Path('windows-check');out.mkdir(exist_ok=True)
     base=Path(os.environ['LOCALAPPDATA']);old=base/'Programs/Silbenlot';new=base/'Programs/Diktator'
     assert not (base/'Silbenlot/data.json').exists() and not (base/'Diktator/data.json').exists(),'Profile already contains application data'
+    class Core:
+        def __init__(self,exe,dev=False):
+            env=os.environ.copy()
+            if dev:env['DIKTATOR_DEV_ROOT']=str(new)
+            self.log=(out/('new-core.log' if dev else 'old-core.log')).open('w',encoding='utf-8')
+            self.p=subprocess.Popen([str(exe),'--stdio'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.log,text=True,encoding='utf-8',env=env)
+            self.q=queue.Queue();self.n=0
+            def read():
+                for line in self.p.stdout:
+                    try:self.q.put(json.loads(line))
+                    except ValueError:pass
+            threading.Thread(target=read,daemon=True).start()
+        def call(self,method,params=None):
+            self.n+=1;self.p.stdin.write(json.dumps({'id':self.n,'method':method,'params':params})+'\n');self.p.stdin.flush()
+            reply=self.q.get(timeout=180);assert reply['id']==self.n,reply
+            if 'error' in reply:raise RuntimeError(reply['error'])
+            return reply['result']
+        def quit(self):
+            self.call('quit');self.p.wait(timeout=40);assert self.p.returncode==0;self.log.close()
+    seed={'settings':{'threads':2,'outputMode':'clipboard','autoUpdate':True,'traySetup':True},'history':[{'id':'migration-sentinel','text':'Migrationsprüfung','created':'2026-10-25T12:00:00+02:00'}],'dictionary':[{'from':'Testwort','to':'Testwort'}]}
     try:
-        setup=Path(os.environ['RUNNER_TEMP'])/'Silbenlot-Setup-0.12.exe'
-        request=urllib.request.Request('https://github.com/r0ga1/silbenlot/releases/download/v0.12.0/Silbenlot-Setup-x64.exe',headers={'User-Agent':'Diktator-Windows-check'})
-        with urllib.request.urlopen(request,timeout=90) as src,setup.open('wb') as target:
-            import shutil;shutil.copyfileobj(src,target)
-        with setup.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()=='d1e64c3d08e8b15fef5a917976dde9a6adee935123e2767970f3f4e742781f55'
-        subprocess.run([str(setup),'/S','/D='+str(old)],check=True,timeout=240)
-        result['checks']['original012Installer']=True
-        data=base/'Silbenlot/data.json';data.parent.mkdir(exist_ok=True)
-        seed={'settings':{'threads':2,'outputMode':'clipboard','autoUpdate':True,'traySetup':True},'history':[{'id':'migration-sentinel','text':'Migrationsprüfung','created':'2026-10-25T12:00:00+02:00'}],'dictionary':[{'from':'Testwort','to':'Testwort'}]}
-        data.write_text(json.dumps(seed),encoding='utf-8');original=data.read_bytes()
-        class Core:
-            def __init__(self,exe,dev=False):
-                env=os.environ.copy()
-                if dev:env['DIKTATOR_DEV_ROOT']=str(new)
-                self.log=(out/('new-core.log' if dev else 'old-core.log')).open('w',encoding='utf-8')
-                self.p=subprocess.Popen([str(exe),'--stdio'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.log,text=True,encoding='utf-8',env=env)
-                self.q=queue.Queue();self.n=0
-                def read():
-                    for line in self.p.stdout:
-                        try:self.q.put(json.loads(line))
-                        except ValueError:pass
-                threading.Thread(target=read,daemon=True).start()
-            def call(self,method,params=None):
-                self.n+=1;self.p.stdin.write(json.dumps({'id':self.n,'method':method,'params':params})+'\n');self.p.stdin.flush()
-                reply=self.q.get(timeout=180);assert reply['id']==self.n,reply
-                if 'error' in reply:raise RuntimeError(reply['error'])
-                return reply['result']
-            def quit(self):
-                self.call('quit');self.p.wait(timeout=40);assert self.p.returncode==0;self.log.close()
-        core=Core(old/'Silbenlot.exe')
-        assert core.call('state')['version']=='0.12.0'
-        previous_status=[None]
-        def downloaded():
-            s=core.call('state')
-            if s['update'] != previous_status[0]:
-                print(s['update'],flush=True);previous_status[0]=s['update']
-            return 'geprüft' in s['update'] and args.version in s['update']
-        wait(downloaded,900,'Native WinHTTP auto-update download/signature check did not finish')
-        result['checks']['nativeWinHttpAutomaticDownloadAndCngSignature']=True
-        core.quit()
-        wait(lambda:(new/'.diktator-installed.json').exists() and json.loads((new/'.diktator-installed.json').read_text(encoding='utf-8'))['version']==args.version,300,'Renamed installation missing')
-        wait(lambda:not (base/'Silbenlot/updates/pending.json').exists(),30,'Legacy update helper did not confirm installation')
-        assert json.loads((old/'.diktator-installed.json').read_text(encoding='utf-8'))['version']==args.version
-        assert not (old/'Silbenlot.exe').exists()
-        assert data.read_bytes()==original
-        migrated=json.loads((base/'Diktator/data.json').read_text(encoding='utf-8'))
-        assert migrated['history'][0]['text']=='Migrationsprüfung',repr(migrated['history'][0]['text'])
-        assert migrated['dictionary']==seed['dictionary'],repr(migrated['dictionary'])
-        result['checks']['signed012To013FolderAndDataMigration']=True
+        if args.candidate_installer:
+            assert not old.exists() and not new.exists(),'Runner already contains an installation'
+            setup=verified_installer(args.candidate_installer,args.installer_sha256)
+            result['installerSha256']=args.installer_sha256.lower()
+            subprocess.run([str(setup),'/S','/D='+str(new)],check=True,timeout=240)
+            marker=json.loads((new/'.diktator-installed.json').read_text(encoding='utf-8'))
+            assert marker['version']==args.version,marker
+            # A draft is intentionally invisible to the production updater.
+            # Keep candidate acceptance isolated from existing public releases.
+            seed['settings']['autoUpdate']=False
+            data=base/'Diktator/data.json';data.parent.mkdir(exist_ok=True)
+            data.write_text(json.dumps(seed),encoding='utf-8')
+            result['checks']['sha256PinnedFreshCandidateInstall']=True
+            result['scope']='Draft installer acceptance; does not test the public signed updater or legacy migration'
+        else:
+            setup=Path(os.environ['RUNNER_TEMP'])/'Silbenlot-Setup-0.12.exe'
+            request=urllib.request.Request('https://github.com/r0ga1/silbenlot/releases/download/v0.12.0/Silbenlot-Setup-x64.exe',headers={'User-Agent':'Diktator-Windows-check'})
+            with urllib.request.urlopen(request,timeout=90) as src,setup.open('wb') as target:
+                import shutil;shutil.copyfileobj(src,target)
+            with setup.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()=='d1e64c3d08e8b15fef5a917976dde9a6adee935123e2767970f3f4e742781f55'
+            subprocess.run([str(setup),'/S','/D='+str(old)],check=True,timeout=240)
+            result['checks']['original012Installer']=True
+            data=base/'Silbenlot/data.json';data.parent.mkdir(exist_ok=True)
+            data.write_text(json.dumps(seed),encoding='utf-8');original=data.read_bytes()
+            core=Core(old/'Silbenlot.exe')
+            assert core.call('state')['version']=='0.12.0'
+            previous_status=[None]
+            def downloaded():
+                s=core.call('state')
+                if s['update'] != previous_status[0]:
+                    print(s['update'],flush=True);previous_status[0]=s['update']
+                return 'geprüft' in s['update'] and args.version in s['update']
+            wait(downloaded,900,'Native WinHTTP auto-update download/signature check did not finish')
+            result['checks']['nativeWinHttpAutomaticDownloadAndCngSignature']=True
+            core.quit()
+            wait(lambda:(new/'.diktator-installed.json').exists() and json.loads((new/'.diktator-installed.json').read_text(encoding='utf-8'))['version']==args.version,300,'Renamed installation missing')
+            wait(lambda:not (base/'Silbenlot/updates/pending.json').exists(),30,'Legacy update helper did not confirm installation')
+            assert json.loads((old/'.diktator-installed.json').read_text(encoding='utf-8'))['version']==args.version
+            assert not (old/'Silbenlot.exe').exists()
+            assert data.read_bytes()==original
+            migrated=json.loads((base/'Diktator/data.json').read_text(encoding='utf-8'))
+            assert migrated['history'][0]['text']=='Migrationsprüfung',repr(migrated['history'][0]['text'])
+            assert migrated['dictionary']==seed['dictionary'],repr(migrated['dictionary'])
+            result['checks']['signed012To013FolderAndDataMigration']=True
         subprocess.run([str(new/'Diktator.exe'),'--verify-install'],check=True,timeout=90)
         # Start the ordinary installed app, without development paths or --stdio.
         gui=subprocess.Popen([str(new/'Diktator.exe')])
