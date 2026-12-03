@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Destructive installation check ONLY on a fresh, disposable GitHub Windows runner.
 
-Default: real published 0.12 core and native WinHTTP updater. Candidate mode:
+Default: original published 0.13.0 core and native WinHTTP updater. Candidate mode:
 SHA-256-pinned local installer without publication or automatic update.
 Never run against a user's Windows profile.
 """
@@ -31,12 +31,18 @@ def main():
     ap.add_argument('--version',required=True)
     ap.add_argument('--candidate-installer',type=Path)
     ap.add_argument('--installer-sha256')
+    ap.add_argument('--from-version',choices=['0.13.0','0.12.0'],default='0.13.0')
     args=ap.parse_args()
     if bool(args.candidate_installer)!=bool(args.installer_sha256):
         ap.error('--candidate-installer and --installer-sha256 must be supplied together')
     if sys.platform!='win32' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('Fresh GitHub Windows runner required; will not touch a user installation')
     assert re.fullmatch(r'\d+\.\d+\.\d+',args.version)
-    result={'version':args.version,'platform':sys.platform,'mode':'candidate' if args.candidate_installer else 'published-update','checks':{}}
+    if not args.candidate_installer:
+        if args.from_version=='0.12.0' and args.version!='0.13.0':
+            ap.error('Legacy 0.12 bridge only targets 0.13.0; use --from-version 0.13.0 for later updates')
+        if tuple(map(int,args.version.split('.')))<=tuple(map(int,args.from_version.split('.'))):
+            ap.error('Target version must be newer than the original installer')
+    result={'version':args.version,'fromVersion':None if args.candidate_installer else args.from_version,'platform':sys.platform,'mode':'candidate' if args.candidate_installer else 'published-update','checks':{}}
     out=Path('windows-check');out.mkdir(exist_ok=True)
     base=Path(os.environ['LOCALAPPDATA']);old=base/'Programs/Silbenlot';new=base/'Programs/Diktator'
     assert not (base/'Silbenlot/data.json').exists() and not (base/'Diktator/data.json').exists(),'Profile already contains application data'
@@ -75,6 +81,49 @@ def main():
             data.write_text(json.dumps(seed),encoding='utf-8')
             result['checks']['sha256PinnedFreshCandidateInstall']=True
             result['scope']='Draft installer acceptance; does not test the public signed updater or legacy migration'
+        elif args.from_version=='0.13.0':
+            assert not old.exists() and not new.exists(),'Runner already contains an installation'
+            # Original public installer and GitHub asset digest; no test updater,
+            # URL override, key override or development root for this process.
+            setup=Path(os.environ['RUNNER_TEMP'])/'Diktator-Setup-0.13.0.exe'
+            request=urllib.request.Request('https://github.com/r0ga1/Diktator/releases/download/v0.13.0/Diktator-Setup-x64.exe',headers={'User-Agent':'Diktator-Windows-check'})
+            with urllib.request.urlopen(request,timeout=90) as src,setup.open('wb') as target:
+                import shutil;shutil.copyfileobj(src,target)
+            original_sha='0935530dfa00a48630ab5f306f9252d9af9e41ec7aaca0b6f0ac063465de2c35'
+            verified_installer(setup,original_sha)
+            subprocess.run([str(setup),'/S','/D='+str(new)],check=True,timeout=240)
+            assert json.loads((new/'.diktator-installed.json').read_text(encoding='utf-8'))['version']=='0.13.0'
+            result['checks']['original0130Installer']=True
+            result['originalInstallerSha256']=original_sha
+            data=base/'Diktator/data.json';data.parent.mkdir(exist_ok=True)
+            data.write_text(json.dumps(seed),encoding='utf-8');original=data.read_bytes()
+            core=Core(new/'Diktator.exe')
+            initial=core.call('state')
+            assert initial['version']=='0.13.0' and initial['updateRepository']=='r0ga1/Diktator'
+            previous_status=[None]
+            def downloaded_current():
+                state=core.call('state')
+                if state['update']!=previous_status[0]:
+                    print(state['update'],flush=True);previous_status[0]=state['update']
+                return 'geprüft' in state['update'] and args.version in state['update']
+            wait(downloaded_current,900,'Original 0.13.0 native WinHTTP download/CNG signature check did not finish')
+            pending_path=base/'Diktator/updates/pending.json'
+            pending=json.loads(pending_path.read_text(encoding='utf-8'))
+            assert pending['version']==args.version and pending['repo']=='r0ga1/Diktator'
+            assert Path(pending['destination']).resolve()==(new/'Diktator.exe').resolve()
+            assert pending['manual'] is False
+            result['checks']['nativeWinHttpAutomaticDownloadAndCngSignature']=True
+            core.quit()
+            def installed_current():
+                try:return json.loads((new/'.diktator-installed.json').read_text(encoding='utf-8'))['version']==args.version
+                except (FileNotFoundError,json.JSONDecodeError):return False
+            wait(installed_current,300,'Same-folder helper installation did not reach target version')
+            wait(lambda:not pending_path.exists(),30,'Native helper did not confirm the same-folder update')
+            assert not (base/'Diktator/updates/last-update-error.txt').exists()
+            assert data.read_bytes()==original,'Updater changed personal data'
+            preserved=json.loads(data.read_text(encoding='utf-8'))
+            assert preserved['history']==seed['history'] and preserved['dictionary']==seed['dictionary']
+            result['checks']['signed0130SameFolderHelperUpdateAndDataPreservation']=True
         else:
             setup=Path(os.environ['RUNNER_TEMP'])/'Silbenlot-Setup-0.12.exe'
             request=urllib.request.Request('https://github.com/r0ga1/silbenlot/releases/download/v0.12.0/Silbenlot-Setup-x64.exe',headers={'User-Agent':'Diktator-Windows-check'})

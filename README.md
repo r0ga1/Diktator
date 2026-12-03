@@ -1,7 +1,7 @@
 # Diktator
 
 [![Windows CI](https://github.com/r0ga1/Diktator/actions/workflows/windows.yml/badge.svg)](https://github.com/r0ga1/Diktator/actions/workflows/windows.yml)
-[![Release v0.13.0 Beta](https://img.shields.io/badge/Release-v0.13.0%20Beta-blue)](https://github.com/r0ga1/Diktator/releases/tag/v0.13.0)
+[![Release v0.13.1 Beta](https://img.shields.io/badge/Release-v0.13.1%20Beta-blue)](https://github.com/r0ga1/Diktator/releases/tag/v0.13.1)
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-green)](LICENSE)
 
 Sprechen statt tippen. Lokales Diktieren für Windows mit Parakeet v3.  
@@ -16,10 +16,10 @@ Kein Konto, keine Cloud-Spracherkennung, keine nachträgliche LLM-Umschreibung.
 
 ## Herunterladen
 
-| Dein Windows-PC | Installer · 0.13.0 Beta | Hinweise |
+| Dein Windows-PC | Installer · 0.13.1 Beta | Hinweise |
 | :--- | :--- | :--- |
-| **Intel / AMD** · die meisten PCs | **[Windows x64 herunterladen →](https://github.com/r0ga1/Diktator/releases/download/v0.13.0/Diktator-Setup-x64.exe)** | Auf Windows-CI geprüft |
-| **ARM** · z. B. Snapdragon | [Windows ARM64 herunterladen →](https://github.com/r0ga1/Diktator/releases/download/v0.13.0/Diktator-Setup-ARM64.exe) | Noch nicht auf ARM-Hardware getestet |
+| **Intel / AMD** · die meisten PCs | **[Windows x64 herunterladen →](https://github.com/r0ga1/Diktator/releases/download/v0.13.1/Diktator-Setup-x64.exe)** | Auf Windows-CI geprüft |
+| **ARM** · z. B. Snapdragon | [Windows ARM64 herunterladen →](https://github.com/r0ga1/Diktator/releases/download/v0.13.1/Diktator-Setup-ARM64.exe) | Noch nicht auf ARM-Hardware getestet |
 
 1. **Eine passende Setup-EXE herunterladen und öffnen.** Kein ZIP entpacken.
 2. Im Assistenten Bedingungen prüfen und **Installieren** wählen (Standardordner im Benutzerprofil, keine Admin-Rechte nötig).
@@ -41,7 +41,7 @@ Automatische Updates sind standardmäßig aktiviert und fest an das Repository `
 
 Geprüfte Updates lassen sich direkt über die Schaltfläche installieren und neu starten oder automatisch beim **vollständigen Beenden** (nicht beim bloßen Schließen in den Infobereich) anwenden. Abschaltbar unter **Einstellungen → App & Updates**.
 
-> **Beta-Hinweis & Prüfstand:** Die Setup-Dateien besitzen keine Authenticode-Signatur; Windows SmartScreen kann daher vor einem unbekannten Herausgeber warnen. Installer, Dashboard, Datenübernahme, Signaturprüfung und deutsche Parakeet-Erkennung sind auf einem Windows-Runner geprüft ([RELEASE-REVIEW.md](RELEASE-REVIEW.md) · [evidence/windows-0.13.json](evidence/windows-0.13.json)). ARM64 ist noch nicht auf realer ARM-Hardware getestet.
+> **Beta-Hinweis & Prüfstand:** Die Setup-Dateien besitzen keine Authenticode-Signatur; Windows SmartScreen kann daher vor einem unbekannten Herausgeber warnen. Installation, Dashboard, lokale deutsche Parakeet-Erkennung und Tastaturtests des neuen x64-Installers sind auf einem frischen Windows-Runner geprüft ([Prüfbericht 0.13.1](https://github.com/r0ga1/Diktator/releases/download/v0.13.1/Diktator-Pruefbericht.md)). Der öffentliche Auto-Updateweg von 0.13.0 auf 0.13.1 ist einschließlich Signatur und Datenerhalt geprüft ([Update-Prüfung](https://github.com/r0ga1/Diktator/actions/runs/47130816805)). ARM64 ist noch nicht auf realer ARM-Hardware getestet.
 
 ## Dokumentation
 
@@ -49,7 +49,8 @@ Geprüfte Updates lassen sich direkt über die Schaltfläche installieren und ne
 - [Handbuch](HANDBUCH.md)
 - [Datenschutz](PRIVACY.md)
 - [Sicherheitsmodell](SECURITY.md)
-- [Veröffentlichungsprüfung (0.13.0)](RELEASE-REVIEW.md)
+- [Aktueller Prüfbericht (0.13.1)](https://github.com/r0ga1/Diktator/releases/download/v0.13.1/Diktator-Pruefbericht.md)
+- [Frühere Veröffentlichungsprüfung (0.13.0)](RELEASE-REVIEW.md)
 - [Prüfnachweise](evidence/README.md)
 - [Entwicklung & Build](DEVELOPMENT.md)
 
@@ -57,4 +58,4 @@ Geprüfte Updates lassen sich direkt über die Schaltfläche installieren und ne
 
 - Originaler Anwendungscode: [GPL-3.0-only](LICENSE) mit [zusätzlichen Erlaubnissen](ADDITIONAL_PERMISSION.md).
 - Drittanbieter, Modelle, Schrift und Microsoft-Runtime behalten ihre eigenen Bedingungen: [THIRD_PARTY.md](THIRD_PARTY.md), [PROVENANCE.md](PROVENANCE.md) und [NOTICE](NOTICE).
-- Vollständiger Quellcode zu Version 0.13.0: [Diktator-Source.zip](https://github.com/r0ga1/Diktator/releases/download/v0.13.0/Diktator-Source.zip).
+- Vollständiger Quellcode zu Version 0.13.1: [Diktator-Source.zip](https://github.com/r0ga1/Diktator/releases/download/v0.13.1/Diktator-Source.zip).
