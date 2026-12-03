@@ -3,9 +3,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published numeric version to check
+        description: Numeric version to check
         required: true
         default: '0.13.0'
+      candidate_tag:
+        description: Draft release tag (empty runs the legacy public update check)
+        required: false
+        default: ''
+      installer_sha256:
+        description: Trusted x64 installer SHA-256, required for candidate_tag
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -14,12 +22,52 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Candidate hash gate tests
+        run: python -m unittest discover -s tools -p test_windows_release_check.py
       - name: Real 0.12 update, migration, dashboard and local inference
+        if: inputs.candidate_tag == ''
         shell: pwsh
         env:
           DIKTATOR_RELEASE_VERSION: ${{ inputs.version }}
           PYTHONUTF8: '1'
         run: python tools/windows_release_check.py --version $env:DIKTATOR_RELEASE_VERSION
+      - name: Download SHA-256-pinned draft installer
+        if: inputs.candidate_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          CANDIDATE_VERSION: ${{ inputs.version }}
+          INSTALLER_SHA256: ${{ inputs.installer_sha256 }}
+        run: |
+          if ($env:CANDIDATE_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid numeric version' }
+          if ($env:CANDIDATE_TAG -cne "v$env:CANDIDATE_VERSION") { throw 'Tag/version mismatch' }
+          if ($env:INSTALLER_SHA256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'A trusted SHA-256 is required' }
+          $release = gh release view $env:CANDIDATE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft,tagName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!$release.isDraft -or $release.tagName -cne $env:CANDIDATE_TAG) { throw 'Expected an unpublished draft release' }
+          $destination = Join-Path $env:RUNNER_TEMP 'candidate-installer'
+          New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
+          gh release download $env:CANDIDATE_TAG --repo $env:GITHUB_REPOSITORY --pattern 'Diktator-Setup-x64.exe' --dir $destination
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = Join-Path $destination 'Diktator-Setup-x64.exe'
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ine $env:INSTALLER_SHA256) { throw 'Installer SHA-256 mismatch; will not execute' }
+          "DIKTATOR_CANDIDATE_INSTALLER=$installer" >> $env:GITHUB_ENV
+      - name: Candidate install, native dashboard, ASR and physical shortcut capture
+        if: inputs.candidate_tag != ''
+        shell: pwsh
+        env:
+          DIKTATOR_RELEASE_VERSION: ${{ inputs.version }}
+          INSTALLER_SHA256: ${{ inputs.installer_sha256 }}
+          PYTHONUTF8: '1'
+        run: python tools/windows_release_check.py --version $env:DIKTATOR_RELEASE_VERSION --candidate-installer $env:DIKTATOR_CANDIDATE_INSTALLER --installer-sha256 $env:INSTALLER_SHA256
+      - name: Native focus and paste target policy regression
+        if: inputs.candidate_tag != ''
+        shell: pwsh
+        run: |
+          # Native Rust policy test, not a claim of manual end-to-end dictation.
+          cargo test --locked --offline platform::input::tests::target_matching_handles_focus_flicker_and_paste_retarget -- --exact --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

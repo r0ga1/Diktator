@@ -43,6 +43,34 @@ Installer gehören in **Releases**. **Packages** ist für Paketregistries gedach
 Der Quellcode, `update.json`, `update.sig` und Prüfsummen bleiben verfügbar;
 Anwender benötigen zur Installation ausschließlich das passende Setup.
 
+## Installer vor der Veröffentlichung prüfen
+
+Der bereits registrierte Workflow **Windows installer and update** kann einen
+unveröffentlichten GitHub-Release-Entwurf prüfen. Dazu `version`, `candidate_tag`
+(`vVERSION`) und den lokal überprüften `installer_sha256` angeben. Der Checkout-Ref
+muss zu den gebauten Quellen passen. Beispielsweise:
+
+```sh
+gh workflow run windows-release.yml --repo r0ga1/Diktator \
+  --ref release/beta-0.13.1 \
+  -f version=0.13.1 -f candidate_tag=v0.13.1 \
+  -f installer_sha256=TRUSTED_64_CHARACTER_X64_SHA256
+```
+
+Der Wegwerf-Windows-x64-Runner lädt ausschließlich `Diktator-Setup-x64.exe`
+über sein kurzlebiges `GITHUB_TOKEN` mit `contents: read`. Er verlangt einen
+Entwurf und prüft den vorgegebenen SHA-256 vor der Ausführung. Er prüft die
+frische Installation, `--verify-install`, das echte WebView2-Dashboard, ASR mit
+der öffentlichen deutschen Testdatei, Win32-Fokus und rechte Strg/F9-Erfassung,
+Verlaufslöschung und Modellfreigabe. Ein zusätzlicher nativer Rust-Test prüft die
+Fokus-/Paste-Zielregeln; das ist keine manuelle Ende-zu-Ende-Diktatabnahme.
+Ergebnisse und Logs stehen im Actions-Artefakt `windows-x64-check`.
+
+Dieser Modus deaktiviert automatische Updates. Er veröffentlicht und signiert
+nichts, prüft weder den öffentlichen signierten Updater noch die alte Migration
+und ersetzt keine ARM64-Hardware-Abnahme. Ohne `candidate_tag` bleibt der unten
+beschriebene öffentliche 0.12-Übergangstest verfügbar.
+
 Die feste Quelle und der öffentliche Schlüssel stehen in release-config.json.
 Der private Schlüssel liegt ausschließlich lokal unter
 `~/.local/share/silbenlot-release/update-signing.pem` (0700-Verzeichnis, 0600-Datei).
