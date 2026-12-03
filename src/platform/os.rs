@@ -1,5 +1,4 @@
 use std::{
-    ffi::c_void,
     path::{Path, PathBuf},
     ptr::{null, null_mut},
     thread,
@@ -189,7 +188,7 @@ pub fn play_sound(start: bool, enabled: bool, volume: u8) {
     }
     // Stop/preview playback owns its scaled buffer until synchronous PlaySound returns.
     // Never pass a temporary Vec to SND_ASYNC or change the system-wide output volume.
-    let play = move || {
+    std::thread::spawn(move || {
         let bytes = crate::audio::cue_wav(start, volume);
         unsafe {
             PlaySoundW(
@@ -198,12 +197,7 @@ pub fn play_sound(start: bool, enabled: bool, volume: u8) {
                 SND_MEMORY | SND_NODEFAULT | SND_SYNC,
             );
         }
-    };
-    if start {
-        play();
-    } else {
-        std::thread::spawn(play);
-    }
+    });
 }
 pub fn data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
@@ -228,4 +222,3 @@ pub fn main_module() -> HINSTANCE {
 pub fn output_wav(path: &Path) {
     let _ = open_resource(0, &path.to_string_lossy());
 }
-pub fn _unused(_: *const c_void) {}

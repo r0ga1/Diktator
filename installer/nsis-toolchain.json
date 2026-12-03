@@ -1,0 +1,28 @@
+{
+  "version": "3.13",
+  "maxStrlen": 1024,
+  "target": "x86-unicode",
+  "sdkUrl": "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip",
+  "sdkSha256": "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8",
+  "compilerSourceSha256": "a8ffe024602d46b6d766f9e1ce30c324ad2a24daeacd3efc2642d436a0c157ac",
+  "files": {
+    "Stubs/zlib-x86-unicode": "577beebf93003432c0104641d8a7e49ca8366253eece062dd5bec8ad2ad87a09",
+    "Stubs/uninst": "ba82bb5d90262417a18cec6631bbd8b880020eb159b45f264a9145196dfb8f3a",
+    "Plugins/x86-unicode/AdvSplash.dll": "dd50f69c9705384364eba39c29f82ef6c83f2a0b2e1ac7993a99edd3e2aed271",
+    "Plugins/x86-unicode/Banner.dll": "8046b802f202cc22b9373707b3bd51263abf9223794d1269d5fff7f738616b68",
+    "Plugins/x86-unicode/BgImage.dll": "8afc22d089a48f7b51df74d51856b47493622c2ca4c307aadeddae3071307adc",
+    "Plugins/x86-unicode/Dialer.dll": "110629a4c06aed12de1edcadd6a9ccbc364ce2e37f1b16f89c9cae6c52bae991",
+    "Plugins/x86-unicode/InstallOptions.dll": "a778d3d9855d5c28a0ffcbc7d21c33a99beef4bf9587a7d7a65c65745801a29c",
+    "Plugins/x86-unicode/LangDLL.dll": "3c8b2629048c118e4fcf80188cbcdaad3a668270e49fd95d2809feccc98fe220",
+    "Plugins/x86-unicode/Math.dll": "db9895e1a1028847c1629b0b08e9b44e431e2c65cb9155b0ba4a56e4006b635e",
+    "Plugins/x86-unicode/NSISdl.dll": "d3e61c4df837625ac0503cea5b6765a04d37fc35399899a5503b53a3108bfbf6",
+    "Plugins/x86-unicode/Splash.dll": "46348f2282d9c248d16bd33bd094b984ebb82797e16ae47dd2088f4ce6acfa2a",
+    "Plugins/x86-unicode/StartMenu.dll": "39870682e7d1c026cd2b33ca25591db28250dde17de7eb1feec404222d534ffc",
+    "Plugins/x86-unicode/System.dll": "afe032f942e2ed0bf7494ec08ba813f5739fb522c640bde81d30ecaf9f894432",
+    "Plugins/x86-unicode/TypeLib.dll": "87b65a373cafac5204ceca86b1548592d4a69b007f055318a060211ae152c10b",
+    "Plugins/x86-unicode/UserInfo.dll": "c6b9748fbe62c736231fa18a4660ac8a80b62fc5f1afd90326dc699e47c086a7",
+    "Plugins/x86-unicode/VPatch.dll": "3ecff3a0d3bc659fb400eac63f4621abcbc99ca6478c9736a14ce1260a2ac633",
+    "Plugins/x86-unicode/nsDialogs.dll": "9c76f4d53ceee2a471c936e0899688405e1009ce962d140e9acb49ed68d114cb",
+    "Plugins/x86-unicode/nsExec.dll": "1dee37f6abb2dec9e767bd022d29386b6b295bbd55bf316d2649b8d298f89e9d"
+  }
+}

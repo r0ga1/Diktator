@@ -95,6 +95,7 @@ pub struct App {
     pub overlay_window: AtomicIsize,
     pub hooks_ready: AtomicBool,
     pub update_busy: AtomicBool,
+    pub relaunch_after_update: AtomicBool,
     pub reload: AtomicBool,
     pub cancel_job: AtomicBool,
     pub release_model: AtomicBool,
@@ -123,6 +124,7 @@ impl App {
             overlay_window: AtomicIsize::new(0),
             hooks_ready: AtomicBool::new(false),
             update_busy: AtomicBool::new(false),
+            relaunch_after_update: AtomicBool::new(false),
             reload: AtomicBool::new(false),
             cancel_job: AtomicBool::new(false),
             release_model: AtomicBool::new(false),
@@ -301,6 +303,7 @@ impl App {
                                     .into();
                             self.audio.lock().unwrap().pcm = Vec::new();
                         } else {
+                            self.insertion_active.store(false, Ordering::SeqCst);
                             s.phase = Phase::Finalizing;
                             s.status = "Diktat wird abgeschlossen …".into();
                         }
@@ -316,7 +319,7 @@ impl App {
                             continue;
                         }
                         if !test
-                            && settings.output_mode.inserts()
+                            && settings.output_mode == OutputMode::Live
                             && !self.hooks_ready.load(Ordering::SeqCst)
                         {
                             self.fail(
@@ -325,59 +328,61 @@ impl App {
                             continue;
                         }
                         if !test
-                            && settings.output_mode.inserts()
+                            && settings.output_mode == OutputMode::Live
                             && (anchor.window == 0 || anchor.focus == 0)
                         {
                             self.fail("Ein Textfeld in deinem Zielprogramm anklicken und das Aufnahme-Kürzel drücken.".into());
                             continue;
                         }
                         match Capture::open(&settings.microphone, self.audio.clone(), !test) {
-                            Ok(c) => {
-                                platform::play_sound(true, settings.sounds, settings.start_volume);
-                                match c.start() {
-                                    Ok(_) => {
-                                        capture = Some(c);
-                                        self.input_paused.store(false, Ordering::SeqCst);
-                                        self.cancel_job.store(false, Ordering::SeqCst);
-                                        self.recording.store(true, Ordering::SeqCst);
-                                        self.insertion_active.store(
-                                            !test && settings.output_mode.inserts(),
-                                            Ordering::SeqCst,
-                                        );
-                                        let mut s = self.state.lock().unwrap();
-                                        s.session += 1;
-                                        s.phase = if test {
-                                            Phase::Testing
-                                        } else {
-                                            Phase::Recording
-                                        };
-                                        s.started = Some(Instant::now());
-                                        s.anchor = anchor;
-                                        s.output_mode = settings.output_mode;
-                                        s.text.clear();
-                                        s.inserted.clear();
-                                        s.error.clear();
-                                        s.warning.clear();
-                                        s.status = if test {
-                                            "Mikrofontest · kein Verlauf und keine Texteingabe"
-                                        } else {
-                                            match settings.output_mode {
-                                                OutputMode::Live => {
-                                                    "Diktat läuft · Text wird live eingefügt"
-                                                }
-                                                OutputMode::Paste => {
-                                                    "Diktat läuft · Einfügen nach dem Stoppen"
-                                                }
-                                                OutputMode::Clipboard => {
-                                                    "Diktat läuft · Nur Zwischenablage"
-                                                }
+                            Ok(c) => match c.start() {
+                                Ok(_) => {
+                                    platform::play_sound(
+                                        true,
+                                        settings.sounds,
+                                        settings.start_volume,
+                                    );
+                                    capture = Some(c);
+                                    self.input_paused.store(false, Ordering::SeqCst);
+                                    self.cancel_job.store(false, Ordering::SeqCst);
+                                    self.recording.store(true, Ordering::SeqCst);
+                                    self.insertion_active.store(
+                                        !test && settings.output_mode == OutputMode::Live,
+                                        Ordering::SeqCst,
+                                    );
+                                    let mut s = self.state.lock().unwrap();
+                                    s.session += 1;
+                                    s.phase = if test {
+                                        Phase::Testing
+                                    } else {
+                                        Phase::Recording
+                                    };
+                                    s.started = Some(Instant::now());
+                                    s.anchor = anchor;
+                                    s.output_mode = settings.output_mode;
+                                    s.text.clear();
+                                    s.inserted.clear();
+                                    s.error.clear();
+                                    s.warning.clear();
+                                    s.status = if test {
+                                        "Mikrofontest · kein Verlauf und keine Texteingabe"
+                                    } else {
+                                        match settings.output_mode {
+                                            OutputMode::Live => {
+                                                "Diktat läuft · Text wird live eingefügt"
+                                            }
+                                            OutputMode::Paste => {
+                                                "Diktat läuft · Einfügen nach dem Stoppen"
+                                            }
+                                            OutputMode::Clipboard => {
+                                                "Diktat läuft · Nur Zwischenablage"
                                             }
                                         }
-                                        .into();
                                     }
-                                    Err(e) => self.fail(e),
+                                    .into();
                                 }
-                            }
+                                Err(e) => self.fail(e),
+                            },
                             Err(e) => self.fail(e),
                         }
                     } else {
@@ -407,10 +412,14 @@ impl App {
                         s.phase = Phase::Idle;
                         self.audio.lock().unwrap().pcm = Vec::new();
                     } else {
+                        self.insertion_active.store(false, Ordering::SeqCst);
                         s.phase = Phase::Finalizing;
                         s.status =
                             "Mikrofon getrennt · vorhandenes Audio wird abgeschlossen".into();
                     }
+                    drop(s);
+                    self.wake();
+                    platform::overlay::refresh(&self);
                 }
             }
         }
@@ -513,18 +522,24 @@ impl App {
                                     let raw = edit::join(&parts);
                                     let rules = self.data.lock().unwrap().dictionary.clone();
                                     let text = edit::dictionary(&raw, &rules);
+                                    let live_target = {
+                                        let s = self.state.lock().unwrap();
+                                        (s.session == session
+                                            && s.phase == Phase::Recording
+                                            && s.output_mode == OutputMode::Live)
+                                            .then(|| (s.anchor, s.inserted.clone()))
+                                    };
+                                    let outcome = match live_target {
+                                        Some((anchor, inserted)) => platform::apply_text(
+                                            anchor,
+                                            &inserted,
+                                            &text,
+                                            &self.input_paused,
+                                        ),
+                                        None => Ok(false),
+                                    };
                                     let mut s = self.state.lock().unwrap();
                                     if s.session == session && s.phase == Phase::Recording {
-                                        let outcome = if s.output_mode == OutputMode::Live {
-                                            platform::apply_text(
-                                                s.anchor,
-                                                &s.inserted,
-                                                &text,
-                                                &self.input_paused,
-                                            )
-                                        } else {
-                                            Ok(false)
-                                        };
                                         s.text = text.clone();
                                         s.inference_ms = start.elapsed().as_secs_f64() * 1000.;
                                         match outcome {
@@ -667,11 +682,14 @@ impl App {
         } else {
             false
         };
+        let mut inserted_ok = !insert || !state.output_mode.inserts();
         if insert
             && state.output_mode.inserts()
             && (state.output_mode != OutputMode::Paste || clipboard_ready)
         {
-            let deadline = Instant::now() + Duration::from_secs(2);
+            let start_wait = Instant::now();
+            let modifier_deadline = start_wait + Duration::from_secs(2);
+            let focus_deadline = start_wait + Duration::from_millis(250);
             loop {
                 let outcome = match state.output_mode {
                     OutputMode::Live => platform::apply_text(
@@ -686,14 +704,29 @@ impl App {
                     OutputMode::Clipboard => unreachable!(),
                 };
                 match outcome {
-                    Ok(true) => break,
-                    Ok(false) if Instant::now() < deadline => {
+                    Ok(true) => {
+                        inserted_ok = true;
+                        break;
+                    }
+                    Ok(false)
+                        if (platform::modifiers() != 0 && Instant::now() < modifier_deadline)
+                            || Instant::now() < focus_deadline =>
+                    {
                         thread::sleep(Duration::from_millis(10))
                     }
                     Ok(false) => {
-                        warning = if clipboard_ready {
-                            "Kürzeltasten noch gedrückt. Text ist in der Zwischenablage; Einfügen mit Strg+V."
-                        } else { "Kürzeltasten noch gedrückt. Text ist im Verlauf gespeichert." }.into();
+                        warning = if platform::modifiers() != 0 {
+                            if clipboard_ready {
+                                "Kürzeltasten noch gedrückt. Text ist in der Zwischenablage; Einfügen mit Strg+V."
+                            } else {
+                                "Kürzeltasten noch gedrückt. Text ist im Verlauf gespeichert."
+                            }
+                        } else if clipboard_ready {
+                            "Zieltextfeld war nicht aktiv. Text ist in der Zwischenablage; Einfügen mit Strg+V."
+                        } else {
+                            "Zieltextfeld war nicht aktiv. Text ist im Verlauf gespeichert."
+                        }
+                        .into();
                         break;
                     }
                     Err(e) => {
@@ -735,6 +768,8 @@ impl App {
             "Diktat abgeschlossen · Nur Zwischenablage"
         } else if insert && self.input_paused.load(Ordering::SeqCst) {
             "Diktat gespeichert · Automatische Eingabe war pausiert"
+        } else if insert && !inserted_ok {
+            "Diktat gespeichert · Zieltextfeld war nicht aktiv"
         } else if insert {
             "Diktat abgeschlossen"
         } else {

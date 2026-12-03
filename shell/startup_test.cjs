@@ -4,7 +4,7 @@ const mode=process.env.DIKTATOR_TEST_STARTUP||'ok';
 const nodes=new Map(),listeners={},timers=new Map();let tick=0,ready=0,states=0;
 const node=q=>{if(!nodes.has(q))nodes.set(q,{innerHTML:'',textContent:'',className:'',scrollTop:0,hidden:false,children:[{}],classList:{toggle(){}},dataset:{},style:{}});return nodes.get(q)};
 const document={hidden:true,fonts:{ready:Promise.resolve()},querySelector:node,querySelectorAll:()=>[],addEventListener:(n,f)=>{(listeners[n]??=[]).push(f)}};
-const state={version:'0.13.0',phase:'Idle',ready:true,modelLoaded:false,settings:{startVolume:35,stopVolume:35},shortcut:'F9',cancelShortcut:'Esc',historyStamp:'0',text:'',status:'Bereit'};
+const state={version:'0.13.1',phase:'Idle',ready:true,modelLoaded:false,settings:{startVolume:35,stopVolume:35},shortcut:'F9',cancelShortcut:'Esc',historyStamp:'0',text:'',status:'Bereit'};
 const window={addEventListener(){},nativeReady:async()=>{ready++},nativeCall:async method=>{if(method==='state'){states++;if(mode==='core-error')throw Error('core offline');return state}if(method==='dashboard'){if(mode==='render-error')throw Error('dashboard offline');return{saved:0,words:0,sessions:0,wpm:0,keystrokes:0,recent:[]}};throw Error(method)}};
 const context={document,window,console,setTimeout:(f,ms)=>{timers.set(++tick,{f,ms});return tick},clearTimeout:id=>timers.delete(id),Date,Number,String,Math,JSON};
 (async()=>{vm.runInNewContext(fs.readFileSync(process.argv[2]||__dirname+'/ui/app.js','utf8'),context);await new Promise(setImmediate);await new Promise(setImmediate);

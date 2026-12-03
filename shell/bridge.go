@@ -18,7 +18,7 @@ import (
 
 //go:embed ui/*
 var files embed.FS
-var version = "0.13.0"
+var version = "0.13.1"
 
 type reply struct {
 	ID     uint64          `json:"id"`

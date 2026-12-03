@@ -2,7 +2,7 @@
 import json,pathlib,subprocess
 root=pathlib.Path(__file__).resolve().parents[1]
 metadata=json.loads(subprocess.check_output(['cargo','metadata','--locked','--offline','--format-version','1'],cwd=root))
-lines=['Silbenlot Rust dependency notices','', 'All locked packages are listed, including build-only and other-platform packages.', 'Complete corresponding package sources are included in Silbenlot-Source.zip/vendor.', '']
+lines=['Diktator Rust dependency notices','', 'All locked packages are listed, including build-only and other-platform packages.', 'Complete corresponding package sources are included in Diktator-Source.zip/vendor.', '']
 for p in sorted(metadata['packages'],key=lambda p:(p['name'],p['version'])):
  if p['name']=='diktator':continue
  folder=pathlib.Path(p['manifest_path']).parent

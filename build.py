@@ -13,7 +13,8 @@ ASSETS={
  'llvm-mingw.tar.xz':('https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-ucrt-macos-universal.tar.xz','e9c13e4ede38e715003ffc674d4d00a1088df8235439d1f0c16188ff0704c17e')}
 WEBVIEW=json.loads((ROOT/'webview-runtime.json').read_text())
 for arch,v in WEBVIEW.items():ASSETS['webview2-'+arch+'.cab']=(v['url'],v['sha256'])
-ASSETS['webview2-sdk.nupkg']=('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4314.35/microsoft.web.webview2.1.0.4314.35.nupkg','90778deb1b77e36292828b4b5833c9255c27533f40e0ddd55891ae718944edc4')
+WEBVIEW_SDK=json.loads((ROOT/'webview-sdk.json').read_text())
+ASSETS['webview2-sdk.nupkg']=(WEBVIEW_SDK['source'],WEBVIEW_SDK['sha256'])
 MAGIC=b'DIKTATOR-BUNDLE1'
 def sha(path):
  h=hashlib.sha256()

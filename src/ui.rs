@@ -240,6 +240,14 @@ unsafe extern "system" fn wnd(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             if event == WM_CONTEXTMENU || event == WM_RBUTTONUP {
                 let menu = CreatePopupMenu();
                 AppendMenuW(menu, MF_STRING, 1, wide("Diktator öffnen").as_ptr());
+                if crate::update::ready_version(&h.a.dir).is_some() {
+                    AppendMenuW(
+                        menu,
+                        MF_STRING,
+                        3,
+                        wide("Update installieren & neu starten").as_ptr(),
+                    );
+                }
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
                 AppendMenuW(menu, MF_STRING, 2, wide("Programm beenden").as_ptr());
                 let mut p: POINT = std::mem::zeroed();
@@ -259,6 +267,10 @@ unsafe extern "system" fn wnd(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
                 match selected {
                     1 => show_ui(),
                     2 => begin_quit(),
+                    3 => {
+                        h.a.relaunch_after_update.store(true, Ordering::SeqCst);
+                        begin_quit();
+                    }
                     _ => {}
                 }
             } else if event == WM_LBUTTONUP || event == NIN_SELECT || event == (NIN_SELECT | 1) {
