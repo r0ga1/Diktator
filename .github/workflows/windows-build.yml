@@ -5,10 +5,18 @@ name: Windows native build & source check
 # macOS with llvm-mingw-ucrt-macos-universal + bsdtar + NSIS (see DEVELOPMENT.md).
 on:
   workflow_dispatch:
+    inputs:
+      probe_tag:
+        description: Draft tag containing nsis-probes.zip (empty runs ordinary native build)
+        default: ''
+      probe_sha256:
+        description: Trusted SHA-256 of nsis-probes.zip
+        default: ''
 permissions:
   contents: read
 jobs:
   native-build:
+    if: inputs.probe_tag == ''
     runs-on: windows-latest
     timeout-minutes: 25
     env:
@@ -83,4 +91,75 @@ jobs:
         with:
           name: windows-native-build-check
           path: dist/
+          retention-days: 14
+  probe-download:
+    if: inputs.probe_tag != ''
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch pinned diagnostic bundle without executing it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROBE_TAG: ${{ inputs.probe_tag }}
+          PROBE_SHA256: ${{ inputs.probe_sha256 }}
+        run: |
+          if ($env:PROBE_TAG -notmatch '^v\d+\.\d+\.\d+$' -or $env:PROBE_SHA256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid probe tag/hash' }
+          $release = gh release view $env:PROBE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!$release.isDraft) { throw 'Diagnostics must use a draft' }
+          gh release download $env:PROBE_TAG --repo $env:GITHUB_REPOSITORY --pattern nsis-probes.zip --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash (Join-Path $env:RUNNER_TEMP 'nsis-probes.zip')).Hash -ine $env:PROBE_SHA256) { throw 'Probe SHA mismatch' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nsis-probe-bundle
+          path: ${{ runner.temp }}/nsis-probes.zip
+          if-no-files-found: error
+          retention-days: 1
+  probe-run:
+    needs: probe-download
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nsis-probe-bundle
+      - name: Run tiny NSIS ABI probes on native Windows
+        shell: pwsh
+        env:
+          PROBE_SHA256: ${{ inputs.probe_sha256 }}
+        run: |
+          if ((Get-FileHash nsis-probes.zip).Hash -ine $env:PROBE_SHA256) { throw 'Probe SHA mismatch' }
+          Expand-Archive nsis-probes.zip -DestinationPath probes
+          @'
+          import ctypes,json,pathlib,subprocess
+          ctypes.windll.kernel32.SetErrorMode(0x0001|0x0002)
+          results=[]
+          for name in ['official-x86-basic','official-x86-guards','mixed-amd64-basic','mixed-amd64-guards']:
+              exe=pathlib.Path('probes',name+'.exe').resolve()
+              result={'name':name}
+              try:
+                  process=subprocess.run([str(exe),'/S'],capture_output=True,text=True,timeout=25)
+                  result.update(returncode=process.returncode,hexcode=hex(process.returncode & 0xffffffff),stdout=process.stdout,stderr=process.stderr)
+              except Exception as error:result['error']=repr(error)
+              result['onInitReached']=pathlib.Path(str(exe)+'.started.txt').exists()
+              result['sectionReached']=pathlib.Path(str(exe)+'.passed.txt').exists()
+              results.append(result)
+          pathlib.Path('probe-results.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+          print(json.dumps(results,indent=2))
+          assert all(r.get('returncode')==0 and r['sectionReached'] for r in results if r['name'].startswith('official-'))
+          '@ | python
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: nsis-probe-results
+          path: |
+            probe-results.json
+            probes/*.txt
           retention-days: 14
