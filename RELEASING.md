@@ -57,9 +57,15 @@ gh workflow run windows-release.yml --repo r0ga1/Diktator \
   -f installer_sha256=TRUSTED_64_CHARACTER_X64_SHA256
 ```
 
-Der Wegwerf-Windows-x64-Runner lädt ausschließlich `Diktator-Setup-x64.exe`
-über sein kurzlebiges `GITHUB_TOKEN` mit `contents: read`. Er verlangt einen
-Entwurf und prüft den vorgegebenen SHA-256 vor der Ausführung. Er prüft die
+Ein isolierter Download-Job lädt ausschließlich `Diktator-Setup-x64.exe`
+mit einem kurzlebigen `GITHUB_TOKEN` mit `contents: write`: GitHub verlangt
+Pushrechte für unveröffentlichte Entwürfe. Dieser Job checkt keinen Quellcode aus
+und führt den Installer nicht aus. Er verlangt einen Entwurf, prüft den vorgegebenen
+SHA-256 und übergibt nur die EXE als Actions-Artefakt.
+
+Ein separater Wegwerf-Windows-x64-Runner besitzt ausschließlich `contents: read`.
+Sein Checkout speichert keine Credentials. Er lädt das Artefakt, prüft den SHA-256
+erneut vor der Ausführung und bekommt kein Token mit Schreibrechten. Er prüft die
 frische Installation, `--verify-install`, das echte WebView2-Dashboard, ASR mit
 der öffentlichen deutschen Testdatei, Win32-Fokus und rechte Strg/F9-Erfassung,
 Verlaufslöschung und Modellfreigabe. Ein zusätzlicher nativer Rust-Test prüft die
