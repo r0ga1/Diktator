@@ -41,7 +41,7 @@ Automatische Updates sind standardmäßig aktiviert und fest an das Repository `
 
 Geprüfte Updates lassen sich direkt über die Schaltfläche installieren und neu starten oder automatisch beim **vollständigen Beenden** (nicht beim bloßen Schließen in den Infobereich) anwenden. Abschaltbar unter **Einstellungen → App & Updates**.
 
-> **Beta-Hinweis & Prüfstand:** Die Setup-Dateien besitzen keine Authenticode-Signatur; Windows SmartScreen kann daher vor einem unbekannten Herausgeber warnen. Installation, Dashboard, lokale deutsche Parakeet-Erkennung und Tastaturtests des neuen x64-Installers sind auf einem frischen Windows-Runner geprüft ([Prüfbericht 0.13.1](https://github.com/r0ga1/Diktator/releases/download/v0.13.1/Diktator-Pruefbericht.md)). ARM64 ist noch nicht auf realer ARM-Hardware getestet.
+> **Beta-Hinweis & Prüfstand:** Die Setup-Dateien besitzen keine Authenticode-Signatur; Windows SmartScreen kann daher vor einem unbekannten Herausgeber warnen. Installation, Dashboard, lokale deutsche Parakeet-Erkennung und Tastaturtests des neuen x64-Installers sind auf einem frischen Windows-Runner geprüft ([Prüfbericht 0.13.1](https://github.com/r0ga1/Diktator/releases/download/v0.13.1/Diktator-Pruefbericht.md)). Der öffentliche Auto-Updateweg von 0.13.0 auf 0.13.1 ist einschließlich Signatur und Datenerhalt geprüft ([Update-Prüfung](https://github.com/r0ga1/Diktator/actions/runs/47130816805)). ARM64 ist noch nicht auf realer ARM-Hardware getestet.
 
 ## Dokumentation
 
